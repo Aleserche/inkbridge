@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <meta name="referrer" content="no-referrer">
+    <title>InkBridge</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>InkBridge</h1>
+      <p id="transport-warning" role="alert">
+        UNENCRYPTED DIAGNOSTIC MODE: HTTP/WebSocket traffic and pairing credentials
+        are visible to network peers. Do not use on shared or untrusted networks.
+      </p>
+      <p id="status" role="status">Pair this iPad with the code shown in the Linux terminal.</p>
+    </header>
+    <main>
+      <form id="pair-form" autocomplete="off">
+        <label for="pairing-code">One-time pairing code</label>
+        <input id="pairing-code" name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required>
+        <button type="submit">Pair and connect</button>
+      </form>
+      <section id="surface" aria-label="Pointer input surface">
+        <span>Apple Pencil: touch to draw. One finger: drag to move (8 px threshold; no click).</span>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-19
+goal: Establish evidence-based feasibility for browser input, Linux virtual
+  tablet output, application compatibility, and WebSocket transport before MVP
+  implementation.

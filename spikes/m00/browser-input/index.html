@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#171923">
+  <title>InkBridge · Pointer diagnostic (research only)</title>
+  <style>
+    :root { color-scheme:dark; font:15px system-ui,sans-serif; background:#171923; color:#e6e8f0 }
+    * { box-sizing:border-box }
+    body { margin:0; min-height:100dvh; display:flex; flex-direction:column }
+    header { padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:1px solid #383b49 }
+    h1 { font-size:18px; margin:0 auto 0 0 }
+    .warning { color:#ffd166; font-weight:700 }
+    button { border:1px solid #62677c; background:#252938; color:inherit; padding:8px 12px; border-radius:8px; font:inherit }
+    main { flex:1; display:grid; grid-template-columns:minmax(0,2fr) minmax(280px,1fr); min-height:0 }
+    #surface { margin:12px; border:2px dashed #666b7d; border-radius:14px; min-height:45dvh; touch-action:none; position:relative; overflow:hidden; background:radial-gradient(#34384a 1px,transparent 1px); background-size:22px 22px }
+    #surface::after { content:"Draw here with Pencil; fingers remain separately visible"; color:#969bad; position:absolute; top:12px; left:12px; pointer-events:none }
+    aside { border-left:1px solid #383b49; padding:12px; overflow:auto }
+    h2 { font-size:14px; margin:8px 0 }
+    #summary { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+    .stat { background:#222634; padding:7px; border-radius:6px; overflow-wrap:anywhere }
+    #events { max-height:42dvh; overflow:auto; font:12px ui-monospace,monospace; white-space:pre-wrap }
+    .dot { position:absolute; width:16px; height:16px; border-radius:50%; transform:translate(-50%,-50%); pointer-events:none; background:#7bdff2; box-shadow:0 0 0 3px #7bdff255 }
+    @media(max-width:760px) { main { grid-template-columns:1fr; grid-template-rows:minmax(38dvh,1fr) auto } aside { border-left:0; border-top:1px solid #383b49; max-height:42dvh } #surface { min-height:38dvh } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>InkBridge pointer diagnostic</h1><span class="warning">RESEARCH ONLY · no authorization or production security</span>
+    <button id="export">Export JSON</button><button id="clear">Clear session</button>
+  </header>
+  <main>
+    <div id="surface" aria-label="Pointer input diagnostic surface"></div>
+    <aside>
+      <h2>Environment and status</h2><div id="summary"></div>
+      <h2>Recent events</h2><div id="events"></div>
+    </aside>
+  </main>
+<script>
+(() => {
+  "use strict";
+  const surface = document.querySelector("#surface");
+  const records = [];
+  const active = new Map();
+  const stats = {};
+  const anomalies = [];
+  const fields = ["pressure","tiltX","tiltY","altitudeAngle","azimuthAngle","width","height"];
+  const env = {
+    userAgent: navigator.userAgent, platform: navigator.platform,
+    language: navigator.language, secureContext: isSecureContext,
+    origin: location.origin, pointerEvent: "PointerEvent" in window,
+    pointerCapture: "setPointerCapture" in Element.prototype,
+    coalescedEvents: "getCoalescedEvents" in PointerEvent.prototype,
+    serviceWorker: "serviceWorker" in navigator,
+    standalone: matchMedia("(display-mode: standalone)").matches,
+    startedAt: new Date().toISOString()
+  };
+  function sampleStat(field, value) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    const s = stats[field] ||= { count:0, min:value, max:value, values:new Set() };
+    s.count++; s.min = Math.min(s.min,value); s.max = Math.max(s.max,value);
+    if (s.values.size < 1000) s.values.add(value);
+  }
+  function summarize() {
+    const types = [...new Set(records.map(r => r.pointerType).filter(Boolean))];
+    const penSeen = types.includes("pen");
+    const mouseOnly = types.includes("mouse") && !penSeen;
+    const elapsedMs = records.length > 1 ? records[records.length - 1].time - records[0].time : 0;
+    const eventRateHz = elapsedMs > 0 ? (records.length - 1) * 1000 / elapsedMs : null;
+    const statRows = fields.map(k => {
+      const s=stats[k]; const n=s?.values.size ?? 0;
+      const meaningful = s ? (n > 1 && s.max !== s.min) : false;
+      return `<div class="stat"><b>${k}</b>: ${s ? `${s.min.toFixed(3)}…${s.max.toFixed(3)} (${s.count} samples, ${n} distinct)` : "no samples"}<br>${meaningful ? "varied (observe physical input)" : "not demonstrated"}</div>`;
+    }).join("");
+    document.querySelector("#summary").innerHTML =
+      `<div class="stat">Events: ${records.length}<br>Rate: ${eventRateHz === null ? "not available" : `${eventRateHz.toFixed(1)} events/s`}</div><div class="stat">Pointer types seen: ${types.join(", ") || "none"}<br><b>${penSeen ? "Pen semantics observed" : mouseOnly ? "MOUSE ONLY — pen semantics not observed" : "Pen semantics not yet observed"}</b></div>`+
+      `<div class="stat">Origin: ${env.secureContext ? "secure context" : "insecure context"} (${location.protocol})</div>`+
+      `<div class="stat">PWA: SW ${env.serviceWorker ? "API present" : "API absent"}; standalone ${env.standalone}</div>`+statRows;
+  }
+  function log(type, ev, extra={}) {
+    const coalesced = type === "pointermove" && typeof ev.getCoalescedEvents === "function" ? ev.getCoalescedEvents() : [];
+    const row = { time:performance.now(), wallTime:new Date().toISOString(), type,
+      pointerType:ev.pointerType ?? null, pointerId:ev.pointerId ?? null,
+      x:ev.clientX ?? null, y:ev.clientY ?? null,
+      pressure:ev.pressure ?? null, tiltX:ev.tiltX ?? null, tiltY:ev.tiltY ?? null,
+      altitudeAngle:ev.altitudeAngle ?? null, azimuthAngle:ev.azimuthAngle ?? null,
+      width:ev.width ?? null, height:ev.height ?? null,
+      buttons:ev.buttons ?? null, isPrimary:ev.isPrimary ?? null,
+      captured:ev.pointerId != null && surface.hasPointerCapture?.(ev.pointerId) || false,
+      coalescedCount:coalesced.length, ...extra };
+    records.push(row);
+    for (const f of fields) sampleStat(f,row[f]);
+    if (type === "pointerdown") active.set(ev.pointerId,row);
+    if (type === "pointerup" || type === "pointercancel") active.delete(ev.pointerId);
+    if (records.length > 50000) { records.shift(); anomalies.push({time:new Date().toISOString(),note:"Oldest record dropped at 50,000-sample cap"}); }
+    const line = `${type.padEnd(14)} ${row.pointerType ?? ""}#${row.pointerId ?? ""} xy=${row.x},${row.y} p=${row.pressure} tilt=${row.tiltX},${row.tiltY} angles=${row.altitudeAngle},${row.azimuthAngle} coalesced=${row.coalescedCount} captured=${row.captured}`;
+    const out=document.querySelector("#events"); out.textContent=(line+"\n"+out.textContent).slice(0,25000);
+    if (ev.clientX != null) {
+      const dot=document.createElement("i"); dot.className="dot"; dot.style.left=`${ev.clientX-surface.getBoundingClientRect().left}px`; dot.style.top=`${ev.clientY-surface.getBoundingClientRect().top}px`;
+      surface.append(dot); if(surface.childElementCount>90) surface.firstElementChild.remove();
+    }
+    summarize();
+  }
+  for (const name of ["pointerdown","pointermove","pointerup","pointercancel"]) {
+    surface.addEventListener(name, ev => {
+      if (name==="pointerdown") { try { surface.setPointerCapture(ev.pointerId); } catch(e) { anomalies.push({time:new Date().toISOString(),note:`setPointerCapture failed: ${e.name}`}); } }
+      log(name,ev);
+    });
+  }
+  function lifecycle(type) {
+    const time=new Date().toISOString();
+    anomalies.push({time,note:type,activePointers:[...active.keys()]});
+    for (const [id,down] of active) anomalies.push({time,note:`Pointer ${id} had pointerdown but no pointerup before ${type}`,pointerType:down.pointerType});
+    summarize();
+  }
+  window.addEventListener("blur",()=>lifecycle("window blur"));
+  document.addEventListener("visibilitychange",()=>lifecycle(`visibilitychange: ${document.visibilityState}`));
+  window.addEventListener("pagehide",()=>lifecycle("pagehide"));
+  document.querySelector("#export").onclick=()=>{
+    const cleanStats=Object.fromEntries(Object.entries(stats).map(([k,s])=>[k,{count:s.count,min:s.min,max:s.max,distinctValues:s.values.size,meaningfulVariation:s.values.size>1&&s.max!==s.min?"varied, physical support not confirmed":"not demonstrated"}]));
+    const elapsedMs = records.length > 1 ? records[records.length - 1].time - records[0].time : 0;
+    const blob=new Blob([JSON.stringify({format:"inkbridge-pointer-diagnostic-v1",environment:env,summary:{eventCount:records.length,elapsedMs,eventRateHz:elapsedMs>0?(records.length-1)*1000/elapsedMs:null,statistics:cleanStats,anomalies},samples:records},null,2)],{type:"application/json"});
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`inkbridge-pointer-${new Date().toISOString().replaceAll(":","-")}.json`; a.click(); URL.revokeObjectURL(a.href);
+  };
+  document.querySelector("#clear").onclick=()=>{ records.length=0; active.clear(); anomalies.length=0; for(const k of Object.keys(stats)) delete stats[k]; document.querySelector("#events").textContent=""; surface.querySelectorAll(".dot").forEach(x=>x.remove()); summarize(); };
+  summarize();
+})();
+</script>
+</body>
+</html>

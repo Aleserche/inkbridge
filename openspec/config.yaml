@@ -1,0 +1,20 @@
+schema: spec-driven
+
+context: |
+  Language: English
+  All artifacts must be written in English.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  InkBridge is a security-sensitive local input bridge; never assume the local network is trusted, and treat remote input as untrusted.
+  M00 findings are not yet recorded: never report unexecuted or hardware-dependent checks as passed; use PASS, FAIL, BLOCKED, or NOT RUN with reasons.
+
+rules:
+  proposal:
+    - State the user-visible goal, scope boundaries, and acceptance criteria.
+    - Separate observed evidence from assumptions; prohibit out-of-scope MVP work explicitly.
+  specs:
+    - Describe observable behavior and include negative, failure, and security-boundary scenarios.
+  design:
+    - Record only consequential decisions, trade-offs, risks, and the evidence plan.
+  tasks:
+    - Give each task a concrete verification method; do not duplicate the proposal.
+skillsScope: project
